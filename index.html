@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#121212">
+  <title>PINKORI Quick Sign-in</title>
+  <style>
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;background:#121212;color:#fff;font-family:Arial,Helvetica,sans-serif}
+    body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .panel{width:min(100%,420px);text-align:center}
+    .brand{font-size:clamp(42px,12vw,60px);font-weight:900;letter-spacing:2px;margin:0 0 12px}
+    .subtitle{margin:0 0 34px;color:#aaa;font-size:15px}
+    form{display:flex;flex-direction:column;gap:14px}
+    input{width:100%;height:58px;padding:0 18px;border:1px solid #444;border-radius:10px;background:#282828;color:#fff;font-size:16px;outline:none}
+    input::placeholder{color:#aaa}
+    input:focus{border-color:#777}
+    button{height:56px;border:1px solid #666;border-radius:10px;background:#555;color:#fff;font-size:16px;font-weight:700;cursor:not-allowed}
+    button:enabled{background:#2563eb;border-color:#2563eb;cursor:pointer}
+    button:disabled{opacity:1}
+    .message{min-height:20px;margin:4px 0 0;color:#ff7373;font-size:13px;line-height:1.45}
+    .back{display:inline-block;margin-top:22px;color:#aaa;text-decoration:none;font-size:14px}
+    .back:hover{color:#fff}
+    .success{display:none;margin-top:16px;color:#9be2b0;font-size:14px;line-height:1.5}
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1 class="brand">PINKORI</h1>
+    <p class="subtitle">Quick Sign-in</p>
+    <form id="quickSignInForm" novalidate>
+      <input id="username" type="text" placeholder="Username" autocomplete="username" maxlength="24" autocapitalize="none" spellcheck="false" required>
+      <input id="code" type="password" placeholder="6-digit code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+      <button id="submit" type="submit" disabled>Quick Sign-in</button>
+      <p class="message" id="message" role="alert" aria-live="polite"></p>
+    </form>
+    <p class="success" id="success">Sign-in successful. Returning to PINKORI…</p>
+    <a class="back" id="backLink" href="https://pinkori.vercel.app/">Back to PINKORI</a>
+  </main>
+  <script>
+    "use strict";
+    const API_URL = "https://pinkori-id.vercel.app/api/quick-sign-in";
+    const allowedReturnOrigins = new Set([
+      "https://pinkori.vercel.app",
+      "https://pinkori-mobile-client.vercel.app"
+    ]);
+    const params = new URLSearchParams(location.search);
+    let returnUrl = null;
+    try {
+      const candidate = new URL(params.get("return") || "");
+      if (allowedReturnOrigins.has(candidate.origin)) returnUrl = candidate;
+    } catch (_) {}
+    const backLink = document.getElementById("backLink");
+    if (returnUrl) backLink.href = returnUrl.origin + returnUrl.pathname + returnUrl.hash;
+
+    const usernameInput = document.getElementById("username");
+    const codeInput = document.getElementById("code");
+    const submitButton = document.getElementById("submit");
+    const message = document.getElementById("message");
+    const form = document.getElementById("quickSignInForm");
+
+    function validate() {
+      usernameInput.value = usernameInput.value.replace(/[^A-Za-z]/g, "").slice(0, 24);
+      codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+      submitButton.disabled = !(/^[A-Za-z]{1,24}$/.test(usernameInput.value) && /^\d{6}$/.test(codeInput.value));
+      message.textContent = "";
+    }
+    usernameInput.addEventListener("input", validate);
+    codeInput.addEventListener("input", validate);
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      validate();
+      if (submitButton.disabled) return;
+      submitButton.disabled = true;
+      submitButton.textContent = "Signing in…";
+      message.textContent = "";
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            action: "login",
+            username: usernameInput.value.trim(),
+            code: codeInput.value
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Quick Sign-in is temporarily unavailable.");
+        if (!result.handoffToken || !result.username) throw new Error("The server returned an invalid sign-in response.");
+
+        if (returnUrl) {
+          returnUrl.searchParams.set("quickSignInToken", result.handoffToken);
+          returnUrl.searchParams.set("quickSignInUsername", result.username);
+          document.getElementById("success").style.display = "block";
+          form.style.display = "none";
+          backLink.style.display = "none";
+          location.replace(returnUrl.toString());
+          return;
+        }
+
+        message.style.color = "#9be2b0";
+        message.textContent = "Signed in successfully. Open PINKORI on this device to continue.";
+        document.getElementById("success").style.display = "block";
+      } catch (error) {
+        message.style.color = "#ff7373";
+        message.textContent = error.message || "Could not sign in. Try again.";
+        submitButton.disabled = false;
+      } finally {
+        submitButton.textContent = "Quick Sign-in";
+        if (!returnUrl) validate();
+      }
+    });
+  </script>
+</body>
+</html>
